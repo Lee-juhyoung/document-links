@@ -154,6 +154,46 @@ function watchPages() {
   }
 }
 
+function selectDocument(manifest, main) {
+  if (main.showFileName !== true) return main;
+  const cover = main.supplement;
+  if (cover !== undefined) {
+    if (!cover || cover.mime !== 'application/pdf' || cover.id === main.id ||
+        cover.pages !== 1 || !cover.previewPages || cover.previewPages.length !== 1 ||
+        !main.previewPages || cover.supplement !== undefined) throw new Error('Invalid cover');
+    validateManifest({ version: manifest.version, title: manifest.title, representative: cover.id, files: [cover] });
+  }
+
+  const params = new URLSearchParams(location.search);
+  const selected = cover && params.get('part') === 'cover' ? cover : main;
+  const header = document.createElement('header');
+  header.className = 'document-heading';
+  const name = document.createElement('h1');
+  name.textContent = selected.name;
+  header.append(name);
+  if (cover) {
+    const parts = document.createElement('nav');
+    parts.setAttribute('aria-label', '문서 선택');
+    for (const [file, label] of [[main, '본편'], [cover, '수정표지']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label + ' (' + file.previewPages.length + '쪽)';
+      button.disabled = file === selected;
+      button.setAttribute('aria-pressed', String(file === selected));
+      button.addEventListener('click', () => {
+        if (file === cover) params.set('part', 'cover');
+        else params.delete('part');
+        // Only change the query. The private fragment stays out of requests and the DOM.
+        location.search = params.toString();
+      });
+      parts.append(button);
+    }
+    header.append(parts);
+  }
+  message.before(header);
+  return selected;
+}
+
 async function boot() {
   let link;
   try { link = parseLink(location.hash); } catch { return; }
@@ -181,8 +221,9 @@ async function boot() {
       message.hidden = false;
       return;
     }
-    const file = manifest.files.find(item => item.id === manifest.representative);
-    if (!file || file.mime !== 'application/pdf') throw new Error('PDF unavailable');
+    const main = manifest.files.find(item => item.id === manifest.representative);
+    if (!main || main.mime !== 'application/pdf') throw new Error('PDF unavailable');
+    const file = selectDocument(manifest, main);
     originalFile = file;
     if (!file.previewPages) throw new Error('Document pages unavailable');
     const fragment = document.createDocumentFragment();
